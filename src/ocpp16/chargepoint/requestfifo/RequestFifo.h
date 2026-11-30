@@ -115,6 +115,8 @@ class RequestFifo : public ocpp::messages::IRequestFifo
     bool m_front_pending;
     /** @brief The request last returned by front() has been dropped before being popped */
     bool m_front_dropped;
+    /** @brief Number of requests dropped since the FIFO became full (logged once when it becomes full, then when it is no longer full) */
+    size_t m_overflow_dropped;
 
     /** @brief Listener */
     IListener* m_listener;
@@ -124,6 +126,9 @@ class RequestFifo : public ocpp::messages::IRequestFifo
 
     /** @brief Drop the oldest requests above the maximum number of entries, return the number of dropped requests */
     size_t dropOverflow();
+
+    /** @brief Log the end of an overflow once the FIFO is no longer full (m_mutex held) */
+    void endOverflow();
 };
 
 } // namespace chargepoint

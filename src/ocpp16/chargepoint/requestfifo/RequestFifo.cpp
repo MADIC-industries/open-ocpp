@@ -40,6 +40,7 @@ RequestFifo::RequestFifo(const ocpp::config::IChargePointConfig& stack_config, o
       m_front_id(0),
       m_front_pending(false),
       m_front_dropped(false),
+      m_overflow_dropped(0),
       m_listener(nullptr)
 {
 }
@@ -75,11 +76,16 @@ void RequestFifo::push(unsigned int connector_id, const std::string& action, con
     // Prepare for next entry
     m_id++;
 
-    // Limit the size of the FIFO
+    // Limit the size of the FIFO: warn only when it becomes full, not on every dropped request
     size_t dropped = dropOverflow();
     if (dropped != 0)
     {
-        LOG_WARNING << "Transaction related request FIFO : full, " << dropped << " oldest request(s) dropped";
+        if (m_overflow_dropped == 0)
+        {
+            LOG_WARNING << "Transaction related request FIFO : full (" << m_fifo.size()
+                        << " requests), the oldest requests are dropped until it is no longer full";
+        }
+        m_overflow_dropped += dropped;
     }
 
     // Notify
@@ -142,6 +148,8 @@ void RequestFifo::pop()
         m_delete_query->exec();
         m_delete_query->reset();
     }
+
+    endOverflow();
 }
 
 /** @brief Remove all the requests */
@@ -158,6 +166,7 @@ void RequestFifo::clear()
         m_front_dropped = true;
     }
     m_fifo = {};
+    endOverflow();
     if (m_clear_query)
     {
         m_clear_query->exec();
@@ -274,6 +283,16 @@ size_t RequestFifo::dropOverflow()
         dropped++;
     }
     return dropped;
+}
+
+/** @brief Log the end of an overflow once the FIFO is no longer full (m_mutex held) */
+void RequestFifo::endOverflow()
+{
+    if ((m_overflow_dropped != 0) && (m_fifo.size() < m_stack_config.requestFifoMaxEntriesCount()))
+    {
+        LOG_WARNING << "Transaction related request FIFO : no longer full, " << m_overflow_dropped << " oldest request(s) dropped";
+        m_overflow_dropped = 0;
+    }
 }
 
 } // namespace chargepoint
