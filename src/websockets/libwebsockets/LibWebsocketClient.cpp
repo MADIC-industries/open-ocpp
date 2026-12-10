@@ -19,10 +19,15 @@ along with OpenOCPP. If not, see <http://www.gnu.org/licenses/>.
 #include "LibWebsocketClient.h"
 
 #include <cctype>
+#include <cerrno>
 #include <csignal>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <iostream>
+#ifndef _MSC_VER
+#include <sys/socket.h>
+#endif
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 
@@ -522,6 +527,28 @@ int LibWebsocketClient::eventCallback(struct lws* wsi, enum lws_callback_reasons
                 retry = true;
             }
             break;
+
+        case LWS_CALLBACK_CONNECTING:
+        {
+#ifdef SO_BINDTODEVICE
+            // libwebsockets only binds a client socket to the IP address of the interface: the egress interface is
+            // still chosen by the routing table. Bind the socket to the interface itself so that the connection
+            // always goes through it, whatever the default route.
+            if (!client->m_iface.empty())
+            {
+                lws_sockfd_type fd = static_cast<lws_sockfd_type>(reinterpret_cast<intptr_t>(in));
+                if (setsockopt(fd,
+                               SOL_SOCKET,
+                               SO_BINDTODEVICE,
+                               client->m_iface.c_str(),
+                               static_cast<socklen_t>(client->m_iface.size())) != 0)
+                {
+                    lwsl_wsi_warn(wsi, "SO_BINDTODEVICE %s failed: %s", client->m_iface.c_str(), strerror(errno));
+                }
+            }
+#endif
+            break;
+        }
 
         case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER:
         {
